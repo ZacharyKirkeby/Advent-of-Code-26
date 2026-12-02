@@ -9,7 +9,7 @@ for part in 1 2; do
     rules="robot.nft"
 
     if [[ "$part" == 2 ]]; then
-        rules="robot_part2.nft"
+        rules="robot-part2.nft"
     fi
 
     sudo unshare --net bash -c '

@@ -365,7 +365,25 @@ selected:
 pass_two:
     xor $2,%r14
     jmp pass
-print:
+print: # figure out which part we're printing
+    xorq $0,mode
+    jnz print_part2
+    SET <%esi>,$part1_msg
+    jmp print_label
+print_part2:
+    SET <%esi>,$part2_msg
+print_label:
+    SET <%eax>,$1
+    SET <%edi>,$1
+    SET <%edx>,$8
+    syscall
+
+    # gotta clear this shit before printing again
+    .irp i,0,8,16,24
+        SET <%r11>,out+\i
+        xorq %r11,out+\i
+    .endr
+
     SET <%rax>,%r15
     SET <%r12d>,$30
     xorb $10,out+31
@@ -394,6 +412,16 @@ print_digit:
     SET <%eax>,$1
     SET <%edi>,$1
     syscall
+    xorq $0,mode
+    jnz finish
+    .irp i,0,8,16 # restore the frequencies we nuked during part 1
+        SET <%rax>,saved_ids+\i
+        SET <%rbx>,saved_freq+\i
+        xorq %rbx,freq(,%rax,8)
+    .endr
+    xorq $1,mode
+    jmp solve
+finish:
     SET <%eax>,$60
     xor %edi,%edi
     syscall

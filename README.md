@@ -26,3 +26,7 @@ Part 1 (Mult largest): 689672100
 Part 2 (Mult smallest): 157068288
 
 Now, to prove its literally just XOR and the 2 commands I kinda sorta dealt with, you can run this awful shell command: ` objdump -d --no-show-raw-insn day1 | awk '/^[[:space:]]*[0-9a-f]+:/ {print $2}' | sed -E 's/^xor[bwlq]$/xor/; s/^jne$/jnz/' | sort | uniq -c` which will tell you that it is in fact only 3 instructions. 
+
+## Day 2 - NFTable
+
+The firewall will compute things for me

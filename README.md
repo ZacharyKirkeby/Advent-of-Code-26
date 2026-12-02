@@ -22,3 +22,12 @@ syscall
 
 Xor, conditional jumps, and syscall nonsense because of pesky things like printing.
 
+```
+as --64 day01.asm -o day1.o
+ld day1.o -o day1
+./day1
+```
+
+Part 1 (Mult largest): 689672100
+Part 2 (Mult smallest):  
+

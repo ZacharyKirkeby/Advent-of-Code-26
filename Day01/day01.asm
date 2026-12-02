@@ -7,6 +7,9 @@
     filename: .asciz "input/input.txt"   # replace with full input
     error: .ascii "Error\n"
 
+    part1_msg: .ascii "Part 1: "
+    part2_msg: .ascii "Part 2: "
+
     .balign 8
 
     # okay so the following is a teeeeny tiny bit psychotic but trust the process
@@ -96,6 +99,9 @@
     factor: .zero 8
     product: .zero 8
     out: .zero 32
+    mode: .zero 8
+    saved_ids: .zero 24
+    saved_freq: .zero 24
 
 .section .text # all of this exists because i think it would be abusive to myself to write this many xors
 
@@ -296,17 +302,30 @@ eof:
     SET <%eax>,$3
     SET <%rdi>,%r12
     syscall
-    xor %r12d,%r12d
+solve:
     SET <%r14d>,$3
     SET <%r15d>,$1
 pass:
     xor %r13d,%r13d
     xor %ebp,%ebp
     xor %r12d,%r12d
+    xorq $0,mode
+    jz scan
+    SET <%r13>,$-1
 scan:
     SET <%rax>,freq(,%r12,8)
+    jz next
+    xorq $0,mode
+    jnz scan_smallest
+scan_largest:
     SET <%rbx>,%r13
     call gt64
+    jmp scan_check
+scan_smallest:
+    SET <%rbx>,%rax
+    SET <%rax>,%r13
+    call gt64
+scan_check:
     xor $0,%rax
     jz next
     SET <%r13>,freq(,%r12,8)
@@ -318,8 +337,21 @@ next:
     SET <%r12>,%rax
     xor $MAX_ID+1,%rax
     jnz scan
+    xorq $0,mode
+    jnz check_smallest
+check_largest:
     xor $0,%r13
     jz fail
+    jmp save_frequency
+check_smallest:
+    xor $-1,%r13
+    jz fail
+    xor $-1,%r13
+    jmp selected
+save_frequency:
+    xorq %rbp,saved_ids-8(,%r14,8)
+    xorq %r13,saved_freq-8(,%r14,8)
+selected:
     xorq %r13,freq(,%rbp,8)
     SET <%rax>,%r15
     SET <%rbx>,%rbp

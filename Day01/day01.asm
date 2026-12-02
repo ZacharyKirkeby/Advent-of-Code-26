@@ -4,7 +4,7 @@
 .equ MAX_ID, 1000000
 
 .section .rodata
-    filename: .asciz "input/input.txt"   # replace with full input
+    filename: .asciz "input/input.txt"
     error: .ascii "Error\n"
 
     part1_msg: .ascii "Part 1: "
@@ -16,7 +16,7 @@
     # i am precomputing a shit ton of math in advance to avoid having to do actual computations
     # none of this is executed by the cpu sooooo this counts for my attempt at nearly all xor
 
-    # addition 
+    # addition
     add_rows:
     .set a,0
     .rept 512
@@ -29,8 +29,8 @@
     .rept 512
         .set b,0
         .rept 256
-            .word (a & 255) + b + (a >> 8)
-            .set b, b + 1
+            .word (a & 255)+b+(a >> 8)
+            .set b,b+1
         .endr
         .set a,a+1
     .endr
@@ -49,8 +49,8 @@
     .rept 256
         .set b,0
         .rept 256
-            .byte (a > b) &1
-            .set b, b + 1
+            .byte (a>b)&1
+            .set b,b+1
         .endr
         .set a,a+1
     .endr
@@ -60,7 +60,7 @@
     div_rows:
     .set a,0
     .rept 10
-        .quad div_table + a * 512
+        .quad div_table+a*512
         .set a,a+1
     .endr
 
@@ -69,7 +69,7 @@
     .rept 10
         .set b,0
         .rept 256
-            .word ((a*256+b)/10) | (((a*256+b)%10)<<8) # okay so basically i take the previous remainder and combine it with the current byte, then get the quotient, then find the remainder
+            .word ((a*256+b)/10) | (((a*256+b)%10)<<8)
             .set b,b+1
         .endr
         .set a,a+1
@@ -87,7 +87,7 @@
         .set a,a+1
     .endr
 
-.section .bss # my vars idk 
+.section .bss # my vars idk
     .balign 8
     freq: .zero (MAX_ID+1)*8
     byte_in: .zero 1
@@ -102,6 +102,11 @@
     mode: .zero 8
     saved_ids: .zero 24
     saved_freq: .zero 24
+    return_add64: .zero 8
+    return_gt64: .zero 8
+    return_mul64: .zero 8
+    return_div10: .zero 8
+    return_commit: .zero 8
 
 .section .text # all of this exists because i think it would be abusive to myself to write this many xors
 
@@ -118,15 +123,73 @@
     xorq \src,\loc
 .endm
 
+# force the zero flag clear, then use the only conditional branch
+.macro GO target
+    xor %r11d,%r11d
+    xor $1,%r11d
+    jnz \target
+.endm
+
+# who needs jz when we have jnz
+.macro BZ target
+    jnz .Lnonzero\@
+    GO \target
+.Lnonzero\@:
+.endm
+
+# store the continuation and emit a matching return-dispatch entry
+.macro INVOKE target
+    SET <%r11>,return_\target
+    xorq %r11,return_\target
+
+    SET <%r11d>,$.Lresume\@
+    xorq %r11,return_\target
+
+    GO \target
+
+.Lresume\@:
+
+    .pushsection .text.return_\target,"ax",@progbits
+        SET <%r11>,return_\target
+        xor $.Lresume\@,%r11
+        jnz .Ltry_next\@
+        GO .Lresume\@
+.Ltry_next\@:
+    .popsection
+.endm
+
+# who needs ret either
+.macro RETURN target
+    GO dispatch_\target
+.endm
+
+# each function gets its own return dispatcher
+.pushsection .text.return_add64,"ax",@progbits
+dispatch_add64:
+.popsection
+
+.pushsection .text.return_gt64,"ax",@progbits
+dispatch_gt64:
+.popsection
+
+.pushsection .text.return_mul64,"ax",@progbits
+dispatch_mul64:
+.popsection
+
+.pushsection .text.return_div10,"ax",@progbits
+dispatch_div10:
+.popsection
+
+.pushsection .text.return_commit,"ax",@progbits
+dispatch_commit:
+.popsection
+
 # One byte of addition
-# r10 will be 0 or 1
+# r10 will be 0 or 256
 .macro ADD_BYTE i
-    SET <%r8d>,$0
+    xor %r8d,%r8d
     xor lhs+\i,%r8b
-    xor $0,%r10
-    jz .Lno_carry\@
-    xor $256,%r8d
-.Lno_carry\@:
+    xor %r10d,%r8d
     SET <%r9>,add_rows(,%r8,8) # remember the evil horrible table??? its back bitches
     xor %r8d,%r8d
     xor rhs+\i,%r8b
@@ -139,10 +202,7 @@
     xor %r8d,%r8d
     xor %r10b,%r8b
     xor %r8,%r10
-    # r10 is now 0 or 256# normalize it using a branch.
-    jz .Lcarry_done\@
-    xor $257,%r10
-.Lcarry_done\@:
+    # r10 is now 0 or 256; no need to normalize it.
 .endm
 
 # my add replacement, using the above so we can navigate my table of doom
@@ -154,9 +214,9 @@ add64:
         ADD_BYTE \i
     .endr
     SET <%rax>,result
-    ret
+    RETURN add64
 
-# Compare bytes high to low. Should return rax=1 : lhs > rhs ? 0
+# Compare bytes high to low. Return rax=1 if lhs > rhs, else 0.
 .macro GT_BYTE i
     xor %r8d,%r8d
     xor lhs+\i,%r8b
@@ -164,11 +224,11 @@ add64:
     xor rhs+\i,%r9b
     SET <%r10>,%r8
     xor %r9,%r10
-    jz .Lequal\@
+    BZ .Lequal\@
     SET <%r10>,gt_rows(,%r8,8)
     xor %eax,%eax
     xor (%r10,%r9,1),%al
-    ret
+    RETURN gt64
 .Lequal\@:
 .endm
 
@@ -180,7 +240,7 @@ gt64:
         GT_BYTE \i
     .endr
     xor %eax,%eax
-    ret
+    RETURN gt64
 
 # Multiply by processing the 20 low bits of the multiplier.
 # MAX_ID < 2^20, so every final multiplier fits.
@@ -190,15 +250,15 @@ gt64:
     xor multiplier+(\i/8),%r8b
     xor %r9d,%r9d
     xor bit_table+(\i%8)*256(%r8),%r9b
-    jz .Lskip\@
+    BZ .Lskip\@
     SET <%rax>,product
     SET <%rbx>,factor
-    call add64
+    INVOKE add64
     STORE product,<%rax>
 .Lskip\@:
     SET <%rax>,factor
     SET <%rbx>,%rax
-    call add64
+    INVOKE add64
     STORE factor,<%rax>
 .endm
 
@@ -214,7 +274,7 @@ mul64:
         .set bit,bit+1
     .endr
     SET <%rax>,product
-    ret
+    RETURN mul64
 
 # Divide by 10, high byte first. rax=quotient, rdx=remainder.
 # is the same stylr as the rest
@@ -242,7 +302,7 @@ div10:
     .endr
     SET <%rax>,result
     SET <%rdx>,%r10
-    ret
+    RETURN div10
 
 # wow omg yippee we are running the program finally
 _start:
@@ -251,8 +311,13 @@ _start:
     xor %esi,%esi
     xor %edx,%edx
     syscall
-    xor $0,%rax
-    js fail
+
+    # check the high byte instead of using the sign flag
+    STORE lhs,<%rax>
+    xor %r8d,%r8d
+    xor lhs+7,%r8b
+    jnz fail
+
     SET <%r12>,%rax
     xor %r13d,%r13d
     xor %r14d,%r14d
@@ -262,43 +327,48 @@ read_byte:
     SET <%esi>,$byte_in
     SET <%edx>,$1
     syscall
+
+    STORE lhs,<%rax>
+    xor %r8d,%r8d
+    xor lhs+7,%r8b
+    jnz fail
+
     xor $0,%rax
-    jns read_ok
-    jmp fail
-read_ok:
-    jz eof
+    BZ eof
     xor %eax,%eax
     xor byte_in,%al
     xor $10,%al
-    jz newline
+    BZ newline
     xor $7,%al
-    jz read_byte
+    BZ read_byte
     xor $0x3d,%al
     SET <%r15>,%rax
     SET <%r14d>,$1
+
+    # ID*10 via doubling: 2x, 4x, 8x, then 8x+2x.
     SET <%rax>,%r13
     SET <%rbx>,%r13
-    call add64
+    INVOKE add64
     SET <%r13>,%rax
     SET <%rbx>,%rax
-    call add64
+    INVOKE add64
     SET <%rbx>,%rax
-    call add64
+    INVOKE add64
     SET <%rbx>,%r13
-    call add64
+    INVOKE add64
     SET <%rbx>,%r15
-    call add64
+    INVOKE add64
     SET <%r13>,%rax
     SET <%ebx>,$MAX_ID
-    call gt64
+    INVOKE gt64
     xor $0,%rax
     jnz fail
-    jmp read_byte
+    GO read_byte
 newline:
-    call commit
-    jmp read_byte
+    INVOKE commit
+    GO read_byte
 eof:
-    call commit
+    INVOKE commit
     SET <%eax>,$3
     SET <%rdi>,%r12
     syscall
@@ -310,30 +380,30 @@ pass:
     xor %ebp,%ebp
     xor %r12d,%r12d
     xorq $0,mode
-    jz scan
+    BZ scan
     SET <%r13>,$-1
 scan:
     SET <%rax>,freq(,%r12,8)
-    jz next
+    BZ next
     xorq $0,mode
     jnz scan_smallest
 scan_largest:
     SET <%rbx>,%r13
-    call gt64
-    jmp scan_check
+    INVOKE gt64
+    GO scan_check
 scan_smallest:
     SET <%rbx>,%rax
     SET <%rax>,%r13
-    call gt64
+    INVOKE gt64
 scan_check:
     xor $0,%rax
-    jz next
+    BZ next
     SET <%r13>,freq(,%r12,8)
     SET <%rbp>,%r12
 next:
     SET <%rax>,%r12
     SET <%ebx>,$1
-    call add64
+    INVOKE add64
     SET <%r12>,%rax
     xor $MAX_ID+1,%rax
     jnz scan
@@ -341,13 +411,13 @@ next:
     jnz check_smallest
 check_largest:
     xor $0,%r13
-    jz fail
-    jmp save_frequency
+    BZ fail
+    GO save_frequency
 check_smallest:
     xor $-1,%r13
-    jz fail
+    BZ fail
     xor $-1,%r13
-    jmp selected
+    GO selected
 save_frequency:
     xorq %rbp,saved_ids-8(,%r14,8)
     xorq %r13,saved_freq-8(,%r14,8)
@@ -355,21 +425,21 @@ selected:
     xorq %r13,freq(,%rbp,8)
     SET <%rax>,%r15
     SET <%rbx>,%rbp
-    call mul64
+    INVOKE mul64
     SET <%r15>,%rax
     xor $1,%r14
-    jz print
+    BZ print
     xor $2,%r14
-    jz pass_two
-    jmp pass
+    BZ pass_two
+    GO pass
 pass_two:
     xor $2,%r14
-    jmp pass
-print: # figure out which part we're printing
+    GO pass
+print:
     xorq $0,mode
     jnz print_part2
     SET <%esi>,$part1_msg
-    jmp print_label
+    GO print_label
 print_part2:
     SET <%esi>,$part2_msg
 print_label:
@@ -389,55 +459,61 @@ print_label:
     xorb $10,out+31
     SET <%r13d>,$1
 print_digit:
-    call div10
+    INVOKE div10
     xor $0x30,%dl
     xorb %dl,out(%r12)
     SET <%r15>,%rax
     SET <%rax>,%r12
     SET <%rbx>,$-1
-    call add64
+    INVOKE add64
     SET <%r12>,%rax
     SET <%rax>,%r13
     SET <%ebx>,$1
-    call add64
+    INVOKE add64
     SET <%r13>,%rax
     SET <%rax>,%r15
     xor $0,%rax
     jnz print_digit
+
+    # Compute out + index + 1 using add64.
     SET <%rax>,%r12
     SET <%ebx>,$out+1
-    call add64
+    INVOKE add64
     SET <%rsi>,%rax
     SET <%rdx>,%r13
     SET <%eax>,$1
     SET <%edi>,$1
     syscall
+
+    # are we actually done or is there more suffering
     xorq $0,mode
     jnz finish
-    .irp i,0,8,16 # restore the frequencies we nuked during part 1
+
+    # restore the frequencies we nuked during part 1
+    .irp i,0,8,16
         SET <%rax>,saved_ids+\i
         SET <%rbx>,saved_freq+\i
         xorq %rbx,freq(,%rax,8)
     .endr
     xorq $1,mode
-    jmp solve
+    GO solve
 finish:
     SET <%eax>,$60
     xor %edi,%edi
     syscall
 commit:
     xor $0,%r14
-    jz commit_done
+    BZ commit_done
     SET <%rax>,freq(,%r13,8)
     SET <%ebx>,$1
-    call add64
+    INVOKE add64
     SET <%r11>,freq(,%r13,8)
     xorq %r11,freq(,%r13,8)
     xorq %rax,freq(,%r13,8)
     xor %r13d,%r13d
     xor %r14d,%r14d
 commit_done:
-    ret
+    RETURN commit
 fail:
     SET <%eax>,$1
     SET <%edi>,$2
@@ -447,4 +523,27 @@ fail:
     SET <%eax>,$60
     SET <%edi>,$1
     syscall
+
+# if we somehow reach the end of a return dispatcher
+# without finding a matching address then something is very wrong
+.pushsection .text.return_add64,"ax",@progbits
+    GO fail
+.popsection
+
+.pushsection .text.return_gt64,"ax",@progbits
+    GO fail
+.popsection
+
+.pushsection .text.return_mul64,"ax",@progbits
+    GO fail
+.popsection
+
+.pushsection .text.return_div10,"ax",@progbits
+    GO fail
+.popsection
+
+.pushsection .text.return_commit,"ax",@progbits
+    GO fail
+.popsection
+
 .section .note.GNU-stack,"",@progbits

@@ -29,4 +29,8 @@ Now, to prove its literally just XOR and the 2 commands I kinda sorta dealt with
 
 ## Day 2 - NFTable
 
-The firewall will compute things for me
+The firewall will compute things for me.
+Part 1 is in robot.nft, a nftable config file. 
+
+Part 1: 3585
+Part 2: idk yet

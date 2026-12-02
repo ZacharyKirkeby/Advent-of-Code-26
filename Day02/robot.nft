@@ -1,0 +1,70 @@
+#!/usr/sbin/nft -f
+
+table ip robot {
+
+    counter distance {
+        packets 0 bytes 0
+    }
+
+    counter instructions {
+        packets 0 bytes 0
+    }
+
+    counter errors {
+        packets 0 bytes 0
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+        oifname "lo" udp dport 5000 counter name instructions jump drive
+    }
+
+    chain advance {
+        counter name distance
+
+        ct mark 0 ct mark set 1 return
+        ct mark 1 ct mark set 2 return
+        ct mark 2 ct mark set 3 return
+        ct mark 3 ct mark set 4 return
+        ct mark 4 ct mark set 5 return
+        ct mark 5 ct mark set 0 return
+
+        counter name errors drop
+    }
+    # this means transport header, offset 64, read 8, hex is color
+    chain arrived {
+        ct mark 0 @th, 64, 8 0x72 accept
+        ct mark 1 @th, 64, 8 0x6f accept
+        ct mark 2 @th, 64, 8 0x79 accept
+        ct mark 3 @th, 64, 8 0x67 accept
+        ct mark 4 @th, 64, 8 0x62 accept
+        ct mark 5 @th, 64, 8 0x76 accept
+
+        return
+    }
+
+    # nftables doesnt like recursive chains
+    # so ig im just gonna unroll the entire possible path
+    chain drive {
+        jump advance
+        jump arrived
+
+        jump advance
+        jump arrived
+
+        jump advance
+        jump arrived
+
+        jump advance
+        jump arrived
+
+        jump advance
+        jump arrived
+
+        jump advance
+        jump arrived
+
+        # if this happens bad things happened
+        counter name errors drop
+    }
+}

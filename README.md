@@ -29,5 +29,5 @@ ld day1.o -o day1
 ```
 
 Part 1 (Mult largest): 689672100
-Part 2 (Mult smallest):  
+Part 2 (Mult smallest): 157068288
 

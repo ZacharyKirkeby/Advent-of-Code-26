@@ -4,7 +4,7 @@
 .equ MAX_ID, 1000000
 
 .section .rodata
-    filename: .asciz "sample.txt"   # replace with full input
+    filename: .asciz "input/input.txt"   # replace with full input
     error: .ascii "Error\n"
 
     .balign 8

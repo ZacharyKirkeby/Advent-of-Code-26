@@ -1,10 +1,10 @@
-.att_syntax prefix                  ; thats right this is AT&T syntax bitches
+.att_syntax prefix                  # thats right this is AT&T syntax bitches
 .altmacro
 .global _start
 .equ MAX_ID, 1000000
 
 .section .rodata
-    filename: .asciz "sample.txt"   ; replace with full input
+    filename: .asciz "sample.txt"   # replace with full input
     error: .ascii "Error\n"
 
     .balign 8
@@ -66,7 +66,7 @@
     .rept 10
         .set b,0
         .rept 256
-            .word ((a*256+b)/10) | (((a*256+b)%10)<<8) ; okay so basically i take the previous remainder and combine it with the current byte, then get the quotient, then find the remainder
+            .word ((a*256+b)/10) | (((a*256+b)%10)<<8) # okay so basically i take the previous remainder and combine it with the current byte, then get the quotient, then find the remainder
             .set b,b+1
         .endr
         .set a,a+1
@@ -84,7 +84,7 @@
         .set a,a+1
     .endr
 
-.section .bss ; my vars idk 
+.section .bss # my vars idk 
     .balign 8
     freq: .zero (MAX_ID+1)*8
     byte_in: .zero 1
@@ -97,7 +97,7 @@
     product: .zero 8
     out: .zero 32
 
-.section .text ; all of this exists because i think it would be abusive to myself to write this many xors
+.section .text # all of this exists because i think it would be abusive to myself to write this many xors
 
 # who needs MOV
 .macro SET dst,src:vararg
@@ -121,7 +121,7 @@
     jz .Lno_carry\@
     xor $256,%r8d
 .Lno_carry\@:
-    SET <%r9>,add_rows(,%r8,8) ; remember the evil horrible table??? its back bitches
+    SET <%r9>,add_rows(,%r8,8) # remember the evil horrible table??? its back bitches
     xor %r8d,%r8d
     xor rhs+\i,%r8b
     xor %r10d,%r10d
@@ -133,13 +133,13 @@
     xor %r8d,%r8d
     xor %r10b,%r8b
     xor %r8,%r10
-    # r10 is now 0 or 256; normalize it using a branch.
+    # r10 is now 0 or 256# normalize it using a branch.
     jz .Lcarry_done\@
     xor $257,%r10
 .Lcarry_done\@:
 .endm
 
-# my add replacement; using the above so we can navigate my table of doom
+# my add replacement, using the above so we can navigate my table of doom
 add64:
     STORE lhs,<%rax>
     STORE rhs,<%rbx>

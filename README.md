@@ -34,3 +34,8 @@ Part 1 is in robot.nft, a nftable config file.
 
 Part 1: 3585
 Part 2: idk yet
+
+## Day 3 - Segfault Oriented Programming
+
+
+Part 1: 400

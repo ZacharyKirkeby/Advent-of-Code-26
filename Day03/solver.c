@@ -134,31 +134,39 @@ int main(int argc, char **argv)
     if (sigaction(SIGSEGV, &sa, NULL))
         die("sigaction");
 
-    uint64_t squares = 0, candidates = 0;
+    uint64_t part1 = 0, part2 = 0, candidates = 0;
     size_t limit = width < height ? width : height;
 
-    for (size_t d = 1; d < limit; ++d) {
-        for (size_t y = 0; y < height - d; ++y) {
-            for (size_t x = 0; x < width - d; ++x) {
+    // they hate me and the trees rotate now
+    for (size_t a = 1; a < limit; ++a) {
+        for (size_t b = 0; b < limit - a; ++b) {
 
-                unsigned char *a =
-                    forest + (y * width + x) * page;
+            // the bounding box of a rotated square is (a+b) x (a+b)
+            for (size_t y = 0; y < height - a - b; ++y) {
+                for (size_t x = b; x < width - a; ++x) {
 
-                unsigned char *b = a + d * page;
-                unsigned char *c = a + d * width * page;
-                unsigned char *e = c + d * page;
+                    unsigned char *p1 = forest + (y * width + x) * page;
+                    unsigned char *p2 = forest + ((y + b) * width + x + a) * page;
+                    unsigned char *p3 = forest + ((y + a) * width + x - b) * page;
+                    unsigned char *p4 = forest + ((y + a + b) * width + x + a - b) * page;
 
-                // no tree comparisons, just four potentially terrible reads
-                // this may cause issues
-                squares += probe_square(a, b, c, e);
-                ++candidates;
+                    int valid = probe_square(p1, p2, p3, p4);
+                    part2 += valid;
+
+                    // if b is zero then the square isnt rotated
+                    if (b == 0)
+                        part1 += valid;
+
+                    ++candidates;
+                }
             }
         }
     }
 
-    printf("Part 1: %" PRIu64 "\n", squares);
+    printf("Part 1: %" PRIu64 "\n", part1);
+    printf("Part 2: %" PRIu64 "\n", part2);
     printf("Candidates: %" PRIu64 "\n", candidates);
-    printf("SIGSEGVs: %" PRIu64 "\n", candidates - squares);
+    printf("SIGSEGVs: %" PRIu64 "\n", candidates - part2);
     printf("Virtual memory: %zu bytes\n", length);
 
     munmap(forest, length);

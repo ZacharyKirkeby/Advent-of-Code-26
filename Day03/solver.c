@@ -1,0 +1,167 @@
+#define _GNU_SOURCE
+#include <errno.h>
+#include <inttypes.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+extern int probe_square(const void *, const void *, const void *, const void *);
+extern const char probe_begin[], probe_end[], probe_failed[];
+static uintptr_t forest_start, forest_end;
+
+static void segv(int sig, siginfo_t *info, void *context)
+{
+    ucontext_t *ctx = context;
+    uintptr_t rip = (uintptr_t)ctx->uc_mcontext.gregs[REG_RIP];
+    uintptr_t addr = (uintptr_t)info->si_addr;
+
+    if (sig != SIGSEGV || info->si_code != SEGV_ACCERR ||
+        rip < (uintptr_t)probe_begin ||
+        rip >= (uintptr_t)probe_end ||
+        addr < forest_start || addr >= forest_end)
+        _exit(128 + SIGSEGV);
+
+    ctx->uc_mcontext.gregs[REG_RIP] =
+        (greg_t)(uintptr_t)probe_failed;
+}
+
+static void die(const char *msg)
+{
+    perror(msg);
+    exit(EXIT_FAILURE);
+}
+
+int main(int argc, char **argv)
+{
+    const char *path = argc > 1 ? argv[1] : "input/input.txt";
+    FILE *fp = fopen(path, "r");
+    if (!fp) die(path);
+
+    char *line = NULL;
+    size_t cap = 0, width = 0, height = 0;
+    ssize_t n;
+
+    // first pass: validate the grid and get its dimensions
+    while ((n = getline(&line, &cap, fp)) != -1) {
+        while (n && (line[n-1] == '\n' || line[n-1] == '\r'))
+            --n;
+
+        if (!n || (height && (size_t)n != width)) {
+            fprintf(stderr, "Invalid grid dimensions\n");
+            return 1;
+        }
+
+        width = (size_t)n;
+
+        for (size_t x = 0; x < width; ++x)
+            if (line[x] != '#' && line[x] != '.') {
+                fprintf(stderr, "Invalid grid character\n");
+                return 1;
+            }
+
+        ++height;
+    }
+
+    if (ferror(fp)) die("getline");
+
+    if (!height) {
+        fprintf(stderr, "Empty grid\n");
+        return 1;
+    }
+
+    long p = sysconf(_SC_PAGESIZE);
+    if (p <= 0) die("sysconf");
+
+    size_t page = (size_t)p;
+
+    if (width > SIZE_MAX / height ||
+        width * height > SIZE_MAX / page) {
+        fprintf(stderr, "Grid too large\n");
+        return 1;
+    }
+
+    size_t length = width * height * page;
+
+    unsigned char *forest = mmap(
+        NULL, length, PROT_NONE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+    );
+
+    if (forest == MAP_FAILED) die("mmap");
+
+    forest_start = (uintptr_t)forest;
+    forest_end = forest_start + length;
+
+    // trees get readable pages, everything else stays inaccessible
+    if (fseek(fp, 0, SEEK_SET)) die("fseek");
+
+    for (size_t y = 0; y < height; ++y) {
+        if (getline(&line, &cap, fp) < 0)
+            die("getline");
+
+        for (size_t x = 0; x < width;) {
+            if (line[x] != '#') {
+                ++x;
+                continue;
+            }
+
+            size_t start = x++;
+
+            while (x < width && line[x] == '#')
+                ++x;
+
+            if (mprotect(
+                forest + (y * width + start) * page,
+                (x - start) * page,
+                PROT_READ))
+                die("mprotect");
+        }
+    }
+
+    free(line);
+    fclose(fp);
+
+    struct sigaction sa = {0};
+    sa.sa_sigaction = segv;
+    sa.sa_flags = SA_SIGINFO;
+
+    sigemptyset(&sa.sa_mask);
+
+    if (sigaction(SIGSEGV, &sa, NULL))
+        die("sigaction");
+
+    uint64_t squares = 0, candidates = 0;
+    size_t limit = width < height ? width : height;
+
+    for (size_t d = 1; d < limit; ++d) {
+        for (size_t y = 0; y < height - d; ++y) {
+            for (size_t x = 0; x < width - d; ++x) {
+
+                unsigned char *a =
+                    forest + (y * width + x) * page;
+
+                unsigned char *b = a + d * page;
+                unsigned char *c = a + d * width * page;
+                unsigned char *e = c + d * page;
+
+                // no tree comparisons, just four potentially terrible reads
+                // this may cause issues
+                squares += probe_square(a, b, c, e);
+                ++candidates;
+            }
+        }
+    }
+
+    printf("Part 1: %" PRIu64 "\n", squares);
+    printf("Candidates: %" PRIu64 "\n", candidates);
+    printf("SIGSEGVs: %" PRIu64 "\n", candidates - squares);
+    printf("Virtual memory: %zu bytes\n", length);
+
+    munmap(forest, length);
+
+    return 0;
+}

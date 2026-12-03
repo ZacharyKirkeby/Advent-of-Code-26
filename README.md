@@ -37,5 +37,17 @@ Part 2: idk yet
 
 ## Day 3 - Segfault Oriented Programming
 
+For those unaquainted, Segfault Oriented Programming is a real thing. Its like ROP (return oriented programming) but funnier. 
 
+https://github.com/signal-sfop/sfop/
+https://cispa.de/en/sfop
+
+```
 Part 1: 400
+Part 2: 2228
+Candidates: 32936190
+SIGSEGVs: 32933962
+Virtual memory: 81432576 bytes
+```
+
+Truly beautiful data

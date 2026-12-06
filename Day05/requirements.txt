@@ -1,2 +1,1 @@
-angr
-claripy
+angr==10.0.8

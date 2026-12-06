@@ -1,9 +1,10 @@
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 // cant read files at compile time so we're just gonna include it
 constexpr std::string_view input =
-#include "input.inc"
+#include "input/input.inc"
 ;
 
 // find the smallest period that doesnt contradict any known colors
@@ -41,7 +42,7 @@ consteval std::size_t minimum_period(std::string_view barcode)
 }
 
 // solve every barcode
-consteval std::size_t solve(std::string_view data)
+consteval std::size_t part1(std::string_view data)
 {
     std::size_t total = 0;
 
@@ -64,6 +65,23 @@ consteval std::size_t solve(std::string_view data)
     return total;
 }
 
-template <std::size_t N>
+// apparently it was one giant barcode the entire time
+consteval std::size_t part2(std::string_view data)
+{
+    std::string barcode;
+    barcode.reserve(data.size());
+
+    for (char c : data) {
+        if (c != '\n' && c != '\r')
+            barcode.push_back(c);
+    }
+
+    return minimum_period(barcode);
+}
+
+// deliberately never define this type
+template <std::size_t Part1, std::size_t Part2>
 struct answer;
-answer<solve(input)> solution;
+
+// both answers in a compilation error
+answer<part1(input), part2(input)> solution;

@@ -57,3 +57,12 @@ Truly beautiful data
 The compiler will solve things via trying to resolve an unresolvable program
 
 ## Day 5 - Angr
+
+```
+Steps: 25 | Active states: 52 | Completed paths: 1 | Distinct values: 1
+Steps: 50 | Active states: 116 | Completed paths: 362 | Distinct values: 25
+Buttons: 9
+Symbolic paths: 493
+Distinct values: 92
+Part 1: 25445
+```

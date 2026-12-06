@@ -66,3 +66,12 @@ Symbolic paths: 493
 Distinct values: 92
 Part 1: 25445
 ```
+
+```
+Distinct values: 8332
+Part 2: 38265882
+```
+
+## Day 6 - CFG analysis
+
+idk its a graph theory question its kinda boring

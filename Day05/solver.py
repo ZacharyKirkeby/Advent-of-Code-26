@@ -5,6 +5,10 @@ import re
 import struct
 import sys
 from pathlib import Path
+
+# so that angr shuts the fuck up
+logging.getLogger("angr.state_plugins.unicorn_engine").setLevel(logging.CRITICAL)
+
 import angr
 from angr import claripy
 
@@ -95,6 +99,7 @@ def solve(buttons):
 
     values = set()
     paths = 0
+    steps = 0
 
     # angr explores the microwave so we dont have to
     while simgr.active:
@@ -118,6 +123,15 @@ def solve(buttons):
 
         if simgr.active:
             simgr.step()
+            steps += 1
+            if steps % 25 == 0:
+                print(
+                    f"Steps: {steps} | "
+                    f"Active states: {len(simgr.active)} | "
+                    f"Completed paths: {paths} | "
+                    f"Distinct values: {len(values)}",
+                    flush=True
+                )
 
         if simgr.errored:
             raise RuntimeError(simgr.errored[0].error)

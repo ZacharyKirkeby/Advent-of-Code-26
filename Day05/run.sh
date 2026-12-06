@@ -4,10 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 INPUT="${1:-input/input.txt}"
 
-gcc -O0 -g \
-    -fno-pie -no-pie \
-    -fno-jump-tables \
-    -fno-stack-protector \
-    microwave.c -o microwave
+for part in "" 2; do
+    gcc -O0 -g \
+        -fno-pie -no-pie \
+        -fno-jump-tables \
+        -fno-stack-protector \
+        "microwave${part}.c" -o "microwave${part}"
 
-python3 solver.py "$INPUT"
+    python3 "solver${part}.py" "$INPUT"
+    echo
+done

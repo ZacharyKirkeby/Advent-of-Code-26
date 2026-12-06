@@ -51,3 +51,7 @@ Virtual memory: 81432576 bytes
 ```
 
 Truly beautiful data
+
+## Day 4 - Compiler
+
+The compiler will solve things via trying to resolve an unresolvable program

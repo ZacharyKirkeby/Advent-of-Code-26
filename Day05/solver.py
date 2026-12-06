@@ -6,7 +6,7 @@ import struct
 import sys
 from pathlib import Path
 import angr
-import claripy
+from angr import claripy
 
 logging.getLogger("angr").setLevel(logging.ERROR)
 NOP, APPEND, MULTIPLY, DIVIDE, REPLACE, OCTAL, BACKSPACE = range(7)

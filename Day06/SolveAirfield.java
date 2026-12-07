@@ -164,6 +164,120 @@ public class SolveAirfield extends GhidraScript {
         return remaining.iterator().next();
     }
 
+    // represent a light's coordinates and possible transformations
+    private record Point(long x, long y) {
+
+        Point add(Point p) {
+            return new Point(x + p.x, y + p.y);
+        }
+
+        Point subtract(Point p) {
+            return new Point(x - p.x, y - p.y);
+        }
+
+        Point transform(int orientation) {
+            return switch (orientation) {
+                case 0 -> new Point( x,  y);
+                case 1 -> new Point(-y,  x);
+                case 2 -> new Point(-x, -y);
+                case 3 -> new Point( y, -x);
+                case 4 -> new Point(-x,  y);
+                case 5 -> new Point(-y, -x);
+                case 6 -> new Point( x, -y);
+                case 7 -> new Point( y,  x);
+
+                default -> throw new IllegalArgumentException(
+                    "Invalid orientation"
+                );
+            };
+        }
+
+        @Override
+        public String toString() {
+            return x + "," + y;
+        }
+    }
+
+    // how many function calls away is everything
+    private Map<Long, Integer> distances(long start)
+            throws Exception {
+
+        Map<Long, Integer> distance = new HashMap<>();
+        Deque<Long> pending = new ArrayDeque<>();
+
+        distance.put(start, 0);
+        pending.add(start);
+
+        while (!pending.isEmpty()) {
+            monitor.checkCancelled();
+
+            long current = pending.removeFirst();
+            int next = distance.get(current) + 1;
+
+            for (long neighbor : graph.get(current)) {
+                if (!distance.containsKey(neighbor)) {
+                    distance.put(neighbor, next);
+                    pending.addLast(neighbor);
+                }
+            }
+        }
+
+        return distance;
+    }
+
+    // reconstruct the geometry of the airfield from its call graph
+    private Map<Long, Point> reconstructGrid()
+            throws Exception {
+
+        int size = (int) Math.sqrt(graph.size());
+        int length = size - 1;
+
+        if ((long) size * size != graph.size())
+            throw new IllegalStateException("Invalid square grid");
+
+        List<Long> corners = new ArrayList<>();
+
+        // corners only have two outgoing calls
+        for (long id : graph.keySet()) {
+            if (graph.get(id).size() == 2)
+                corners.add(id);
+        }
+
+        if (corners.size() != 4)
+            throw new IllegalStateException("Expected four corners");
+
+        Collections.sort(corners);
+
+        long origin = corners.get(0);
+
+        Map<Long, Integer> da = distances(origin);
+
+        // find a corner adjacent to our arbitrary origin
+        long adjacent = corners.stream()
+            .filter(id -> da.getOrDefault(id, -1) == length)
+            .findFirst()
+            .orElseThrow();
+
+        Map<Long, Integer> db = distances(adjacent);
+
+        Map<Long, Point> coordinates = new HashMap<>();
+
+        // derive coordinates from the two shortest-path distances
+        for (long id : graph.keySet()) {
+            long x = (da.get(id) - db.get(id) + length) / 2;
+            long y = da.get(id) - x;
+
+            coordinates.put(id, new Point(x, y));
+        }
+
+        println("Grid dimensions: " + size + "x" + size);
+        println("Corner lights: " + corners);
+        println("Origin light: " + origin);
+        println("Adjacent corner: " + adjacent);
+
+        return coordinates;
+    }
+
     // apparently the elves also want the grid rotated correctly
     private Point solvePart2() throws Exception {
         Map<Long, Point> coordinates = reconstructGrid();

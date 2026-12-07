@@ -164,11 +164,55 @@ public class SolveAirfield extends GhidraScript {
         return remaining.iterator().next();
     }
 
+    // apparently the elves also want the grid rotated correctly
+    private Point solvePart2() throws Exception {
+        Map<Long, Point> coordinates = reconstructGrid();
+        Point expected1 = new Point(47, 30);
+        Point expected2 = new Point(29, 59);
+        Point expected3 = new Point(56, 35);
+        Point light1 = coordinates.get(1L);
+        Point light2 = coordinates.get(2L);
+        Point light3 = coordinates.get(3L);
+        Point target = coordinates.get(2026L);
+
+        if (light1 == null || light2 == null ||
+            light3 == null || target == null)
+            throw new IllegalStateException("Missing required light");
+
+        println("Unoriented light 1: " + light1);
+        println("Unoriented light 2: " + light2);
+        println("Unoriented light 3: " + light3);
+        println("Unoriented light 2026: " + target);
+
+        // try every possible rotation and reflection
+        for (int orientation = 0; orientation < 8; ++orientation) {
+
+            Point translation = expected1.subtract(
+                light1.transform(orientation)
+            );
+
+            Point p2 = light2.transform(orientation).add(translation);
+            Point p3 = light3.transform(orientation).add(translation);
+
+            if (!p2.equals(expected2) || !p3.equals(expected3))
+                continue;
+
+            println("Orientation: " + orientation);
+            println("Translation: " + translation);
+
+            return target.transform(orientation).add(translation);
+        }
+
+        throw new IllegalStateException("No valid orientation found");
+    }
+
     @Override
     public void run() throws Exception {
 
         recoverLights();
         recoverConnections();
+
         println("Part 1: " + solve());
+        println("Part 2: " + solvePart2());
     }
 }

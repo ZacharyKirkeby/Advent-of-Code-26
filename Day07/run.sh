@@ -6,8 +6,33 @@ printf '.text\n.byte 0\n' | as --64 -o empty.o
 
 cp initial.ld previous.ld
 round=0
+part1=0
+part2=0
 
-# link until we find the shovel
+# extract coordinates directly from the symbol table
+coordinates() {
+    local x y
+
+    read -r x y < <(
+        awk -v target="$1" '
+            $1 == target "_X" { x = $3 }
+            $1 == target "_Y" { y = $3 }
+            END { print x, y }
+        ' symbols.txt
+    )
+
+    printf '%d,%d\n' "0x$x" "0x$y"
+}
+
+# check if the linker has resolved a location
+resolved() {
+    awk -v target="$1" '
+        $1 == target "_K" && $3 == "1" { found = 1 }
+        END { exit !found }
+    ' symbols.txt
+}
+
+# apparently the linker has more digging to do
 while true; do
     round=$((round + 1))
 
@@ -24,31 +49,33 @@ while true; do
         $1 ~ /^[A-Z]+_K$/ && $3 == "1" { n++ }
         END { print n + 0 }
     ' symbols.txt)
-
     printf 'Round %d: %d resolved locations\n' "$round" "$known"
 
-    # has the linker found the shovel yet?
-    if grep -q '^SHOVEL_K A 1 ' symbols.txt; then
-        read -r X Y < <(
-            awk '
-                $1 == "SHOVEL_X" { x = $3 }
-                $1 == "SHOVEL_Y" { y = $3 }
-                END { print x, y }
-            ' symbols.txt
-        )
+    # find the shovel
+    if (( !part1 )) && resolved SHOVEL; then
+        printf 'Part 1: %s\n' "$(coordinates SHOVEL)"
+        part1=1
+    fi
 
-        printf 'Part 1: %d,%d\n' "0x$X" "0x$Y"
+    # find the barrel
+    if (( !part2 )) && resolved X; then
+        printf 'Part 2: %s\n' "$(coordinates X)"
+        part2=1
+    fi
+
+    # nothing else to dig up
+    if (( part1 && part2 )); then
         break
     fi
 
-    # feed the resulting symbols into the next linking pass
+    # carry the symbol table into the next linking pass
     awk '
         $1 ~ /^[A-Z]+_[KXY]$/ {
             print "old_" $1 " = 0x" $3 ";"
         }
     ' symbols.txt > next.ld
     if cmp -s previous.ld next.ld; then
-        echo "Unable to resolve SHOVEL" >&2
+        echo "Unable to resolve all required locations" >&2
         exit 1
     fi
     mv next.ld previous.ld

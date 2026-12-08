@@ -26,17 +26,30 @@ NF {
         rule(id, "1", p[1], p[2])
     }
 
-
+    # midpoint
     else if ($3 == "between") {
         a = $4
         b = $6
 
         nodes[a] = nodes[b] = 1
 
+        # id = (a + b) / 2
         rule(id,
             "old_" a "_K && old_" b "_K",
             "(old_" a "_X + old_" b "_X) / 2",
             "(old_" a "_Y + old_" b "_Y) / 2")
+
+        # a = 2 * id - b
+        rule(a,
+            "old_" id "_K && old_" b "_K",
+            "2 * old_" id "_X - old_" b "_X",
+            "2 * old_" id "_Y - old_" b "_Y")
+
+        # b = 2 * id - a
+        rule(b,
+            "old_" id "_K && old_" a "_K",
+            "2 * old_" id "_X - old_" a "_X",
+            "2 * old_" id "_Y - old_" a "_Y")
     }
 
     # relative coordinates
@@ -45,10 +58,17 @@ NF {
         nodes[a] = 1
         split($3, p, ",")
 
+        # id = a + offset
         rule(id,
             "old_" a "_K",
-            "old_" a "_X " p[1],
-            "old_" a "_Y " p[2])
+            "old_" a "_X + (" p[1] ")",
+            "old_" a "_Y + (" p[2] ")")
+
+        # a = id - offset
+        rule(a,
+            "old_" id "_K",
+            "old_" id "_X - (" p[1] ")",
+            "old_" id "_Y - (" p[2] ")")
     }
 
     else {

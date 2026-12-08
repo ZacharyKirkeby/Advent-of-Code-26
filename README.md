@@ -75,3 +75,5 @@ Part 2: 38265882
 ## Day 6 - CFG analysis
 
 idk its a graph theory question its kinda boring
+
+## Day 7 - The gnu linker

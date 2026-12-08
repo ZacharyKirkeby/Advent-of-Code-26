@@ -4,54 +4,67 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 awk '
-function section(id) {
-    printf ".section .loc.%s,\"a\"\n", id > "locations.s"
-    printf ".global loc_%s\nloc_%s:\n", id, id > "locations.s"
-}
+function rule(id, k, x, y) {
+    printf "%s_X = (!%s_K && (%s)) ? (%s) : %s_X;\n",
+        id, id, k, x, id > "rules.ld"
 
-function ref(id) {
-    print "    .quad loc_" id > "locations.s"
-}
+    printf "%s_Y = (!%s_K && (%s)) ? (%s) : %s_Y;\n",
+        id, id, k, y, id > "rules.ld"
 
-function emit(id, expr) {
-    print "loc_" id, expr > "coordinates.txt"
+    printf "%s_K = %s_K || (%s);\n\n",
+        id, id, k > "rules.ld"
 }
 
 NF {
     id = $1
-    section(id)
+    nodes[id] = 1
 
     # absolute coordinates
     if ($3 == "at") {
         split($4, p, ",")
 
-        print "    .byte 0" > "locations.s"
-
-        emit(id, id "_X = " p[1] ";")
-        emit(id, id "_Y = " p[2] ";")
+        rule(id, "1", p[1], p[2])
     }
 
-    # midpoint between two locations
+
     else if ($3 == "between") {
-        ref($4)
-        ref($6)
+        a = $4
+        b = $6
 
-        emit(id, id "_X = (" $4 "_X + " $6 "_X) / 2;")
-        emit(id, id "_Y = (" $4 "_Y + " $6 "_Y) / 2;")
+        nodes[a] = nodes[b] = 1
+
+        rule(id,
+            "old_" a "_K && old_" b "_K",
+            "(old_" a "_X + old_" b "_X) / 2",
+            "(old_" a "_Y + old_" b "_Y) / 2")
     }
 
-    # coordinates relative to another location
+    # relative coordinates
     else if ($4 == "from") {
+        a = $5
+        nodes[a] = 1
         split($3, p, ",")
-        ref($5)
 
-        emit(id, id "_X = " $5 "_X " p[1] ";")
-        emit(id, id "_Y = " $5 "_Y " p[2] ";")
+        rule(id,
+            "old_" a "_K",
+            "old_" a "_X " p[1],
+            "old_" a "_Y " p[2])
     }
 
     else {
         print "Invalid instruction: " $0 > "/dev/stderr"
         exit 1
+    }
+}
+
+END {
+    for (id in nodes) {
+        for (i = 1; i <= 3; i++) {
+            s = substr("KXY", i, 1)
+
+            print "old_" id "_" s " = 0;" > "initial.ld"
+            print id "_" s " = old_" id "_" s ";" > "carry.ld"
+        }
     }
 }
 ' "${1:-input/input.txt}"

@@ -1,4 +1,4 @@
-import argparse, re, subprocess, tempfile, time
+import argparse, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 
 D = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -42,12 +42,19 @@ def build(path):
         cells.append((1 + y + 1000*x, pins))
     return cells, unknown
 
-def ngspice(text, folder):
+def ngspice(text, folder, progress=False):
     (folder/"c.cir").write_text(text)
-    r = subprocess.run(["ngspice", "-b", "c.cir"], cwd=folder, capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(r.stdout[-2000:] + r.stderr[-2000:])
-    return r.stdout
+    start, out = time.time(), []
+    cmd = (["stdbuf", "-oL"] if shutil.which("stdbuf") else []) + ["ngspice", "-b", "c.cir"]
+    with subprocess.Popen(cmd, cwd=folder, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as p:
+        for line in p.stdout:
+            out.append(line)
+            if progress and line.startswith("PROGRESS"):
+                print(f"{line.strip()} ({time.time()-start:.0f} s)", flush=True)
+    if p.returncode:
+        raise RuntimeError("".join(out)[-3000:])
+    return "".join(out)
 
 def transient(cells, unknown, us, folder):
     lines = ["edges", "Vone one 0 1", "Vzero zero 0 0"]
@@ -66,16 +73,20 @@ def transient(cells, unknown, us, folder):
                              f"0,0,1.5,0,1.75,1,4,1)-V({q}))}}")
                 i += 1
     lines += [".options method=gear reltol=1e-3 abstol=1e-12 klu", ".control",
-              "set filetype=ascii", f"tran 1u {us}u {us-1}u 1u uic",
-              "write v.raw all", "quit", ".endc", ".end"]
-    ngspice("\n".join(lines), folder)
-
+              "set filetype=ascii", "stop when time > 1u", f"tran 1u {us}u 0 1u uic"]
+    for k in range(1, us):
+        lines += [f"echo PROGRESS {k} of {us} us", "delete all"]
+        if k + 1 < us:
+            lines.append(f"stop when time > {k+1}u")
+        lines.append("resume")
+    lines += ["write v.raw all", "quit", ".endc", ".end"]
+    ngspice("\n".join(lines), folder, progress=True)
     head, body = (folder/"v.raw").read_text().split("Values:")
     names = re.findall(r"^\s+\d+\s+v\((\S+?)\)\s", head.split("Variables:")[-1], re.M)
     everything = re.findall(r"^\s+\d+\s+(\S+)\s", head.split("Variables:")[-1], re.M)
     n = len(everything)
-    values = [float(t) for t in body.split()]
-    last = values[-n:]  # final time point
+    tail = body.rstrip().rsplit("\n", n)[-n:]  # final time point only
+    last = [float(line.split()[-1]) for line in tail]
     volts = {name[2:-1]: v for name, v in zip(everything, last) if name.startswith("v(")}
     return volts
 
@@ -89,11 +100,9 @@ def readout(cells, unknown, volts, subckt, folder, chunk=500):
         lines += ["Vs total 0 0", "Vp pending 0 0", "Vb bad 0 0"]
         lines += [f"X{k} {' '.join(p)} total pending bad trace_cell pos={pos}"
                   for k, (pos, p) in enumerate(part)]
-        
         lines += [".control", "set numdgt=17", "op", "let score=i(vs)*1e6",
                   "let pending=i(vp)*1e6", "let bad=i(vb)*1e6",
                   "print score pending bad", "quit", ".endc", ".end"]
-        
         out = ngspice("\n".join(lines), folder)
         for key in ("score", "pending", "bad"):
             total[key] += float(re.search(rf"^{key} = (\S+)", out, re.M)[1])

@@ -138,13 +138,14 @@ state emit, s_advance
 state advance, s_init, s_halt
 s_halt:
     .quad halt, 0, 0, 0
+.global machine_part2
+machine_part2:
+state part2_offset, machine_start
 
 .bss
 .align 8
 .global branch_false, branch_true
 branch_false: .skip 1
 branch_true: .skip 1
-.global machine_part2
-machine_part2:
-state part2_offset, machine_start
+
 .section .note.GNU-stack,"",@progbits

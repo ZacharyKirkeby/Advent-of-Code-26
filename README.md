@@ -77,3 +77,5 @@ Part 2: 38265882
 idk its a graph theory question its kinda boring
 
 ## Day 7 - The gnu linker
+
+## Day 8 - Debug breakpoints

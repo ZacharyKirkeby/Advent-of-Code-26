@@ -17,7 +17,7 @@ struct state {
     const struct state *no, *yes;
 };
 
-extern const struct state machine_start;
+extern const struct state machine_start, machine_part2;
 extern unsigned char branch_false, branch_true;
 static pid_t child;
 
@@ -103,6 +103,13 @@ static int execute(const struct state *s, struct user_regs_struct *r) {
 }
 
 int main(int argc, char **argv) {
+    const char *part = argc > 2 ? argv[2] : "1";
+    if (argc > 3 || (strcmp(part, "1") && strcmp(part, "2"))) {
+        fprintf(stderr, "Usage: %s [input] [1|2]\n", argv[0]);
+        return 1;
+    }
+
+    int part2 = !strcmp(part, "2");
     FILE *f = fopen(argc > 1 ? argv[1] : "input/input.txt", "r");
     if (!f) fail("input");
     char *seed = NULL;
@@ -116,6 +123,12 @@ int main(int argc, char **argv) {
     if (strlen(seed) < 2) { fprintf(stderr, "Seed must contain at least two letters\n"); return 1; }
     char *output = malloc((size_t)length + 1);
     if (!output) fail("malloc");
+
+    if (part2 && UINT64_MAX - start - (length - 1) < UINT64_C(100000000000000)) {
+        fprintf(stderr, "Part 2 position overflows uint64_t\n");
+        return 1;
+    }
+
     child = fork();
     if (child < 0) fail("fork");
     if (!child) {
@@ -132,7 +145,7 @@ int main(int argc, char **argv) {
     trace(PTRACE_GETREGS, 0, (uintptr_t)&r);
     r.r8 = (uintptr_t)seed; r.r9 = strlen(seed);
     r.r10 = start; r.r11 = length; r.r12 = (uintptr_t)output; r.r14 = 0;
-    int result = execute(&machine_start, &r);
+    int result = execute(part2 ? &machine_part2 : &machine_start, &r);
     free(output); free(seed);
     return result;
 }

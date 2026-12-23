@@ -17,6 +17,11 @@
     ud2
 .endm
 
+part2_offset:
+    movabs $100000000000000, %rax
+    add %rax, %r10
+    jump_state part2_offset
+
 init:
     lea (%r10,%r14), %r13
     jump_state init
@@ -139,4 +144,7 @@ s_halt:
 .global branch_false, branch_true
 branch_false: .skip 1
 branch_true: .skip 1
+.global machine_part2
+machine_part2:
+state part2_offset, machine_start
 .section .note.GNU-stack,"",@progbits

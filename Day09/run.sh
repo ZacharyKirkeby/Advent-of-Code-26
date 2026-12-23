@@ -9,7 +9,7 @@ MAX_SETTLE="${MAX_SETTLE_US:-1048576}"
 command -v ngspice >/dev/null || { echo "Install ngspice first." >&2; exit 1; }
 
 while (( SETTLE <= MAX_SETTLE )); do
-    python3 generate.py "$INPUT" --settle "$SETTLE" > board.cir
+    python3 generate-board.py "$INPUT" --settle "$SETTLE" > board.cir
     if ! ngspice -b board.cir > board.log 2>&1; then
         cat board.log >&2
         exit 1

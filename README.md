@@ -79,3 +79,6 @@ idk its a graph theory question its kinda boring
 ## Day 7 - The gnu linker
 
 ## Day 8 - Debug breakpoints
+
+## Day 9 - SPICE
+

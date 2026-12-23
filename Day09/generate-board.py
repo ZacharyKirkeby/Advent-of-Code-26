@@ -1,101 +1,137 @@
-import argparse
+import argparse, re, subprocess, tempfile, time
 from pathlib import Path
 
-DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))  # N E S W
-SHAPES = {
-    "|": (1, 0, 1, 0),
-    "-": (0, 1, 0, 1),
-    "F": (0, 1, 1, 0),
-    "7": (0, 0, 1, 1),
-    "L": (1, 1, 0, 0),
-    "J": (1, 0, 0, 1),
-}
+D = ((0, -1), (1, 0), (0, 1), (-1, 0))
+S = {"|": (1,0,1,0), "-": (0,1,0,1), "F": (0,1,1,0),
+     "7": (0,0,1,1), "L": (1,1,0,0), "J": (1,0,0,1)}
 
-def generate(path, settle):
-    board = Path(path).read_text().splitlines()
-    if not board or not board[0] or any(
-        len(row) != len(board[0]) or set(row) - set("#." + "".join(SHAPES))
-        for row in board
-    ):
+FUNCS = """
+    .func bit(x) {x > 0.9 ? 1 : 0}
+    .func two(a,b,c) {bit(a)+bit(b)+bit(c) >= 2 ? 1 : 0}
+    .func missing(a,b,c,q) {two(a,b,c)*(1-bit(q))}
+    .func shape(a,b,c,d) {bit(a)*bit(b)*bit(c)*bit(d)}
+"""
+
+def build(path):
+    board = Path(path).read_text().split()
+    if not board or any(len(r) != len(board[0]) or set(r) - set("#." + "".join(S)) for r in board):
         raise ValueError("Expected a rectangle")
-
-    tiles = {(x, y): c for y, row in enumerate(board)
-             for x, c in enumerate(row) if c != "#"}
-    rails = {}
-    edges = []
-    cells = []
-
+    tiles = {(x, y): c for y, r in enumerate(board) for x, c in enumerate(r) if c != "#"}
+    rails, cells, unknown = {}, [], []
     for (x, y), tile in tiles.items():
         pins = []
-        for d, (dx, dy) in enumerate(DIRECTIONS):
-            neighbor = (x + dx, y + dy)
-            edge = tuple(sorted(((x, y), neighbor)))
-            if edge not in rails:
-                other = tiles.get(neighbor, "#")
-                fixed = []
-                if tile in SHAPES:
-                    fixed.append(SHAPES[tile][d])
+        for d, (dx, dy) in enumerate(D):
+            n = (x+dx, y+dy)
+            e = tuple(sorted(((x, y), n)))
+            if e not in rails:
+                other = tiles.get(n, "#")
+                fixed = [S[tile][d]] if tile in S else []
                 if other == "#":
                     fixed.append(0)
-                elif other in SHAPES:
-                    fixed.append(SHAPES[other][(d + 2) % 4])
+                elif other in S:
+                    fixed.append(S[other][(d+2) % 4])
+                if len(set(fixed)) > 1:
+                    raise ValueError(f"Conflicting input clues at {e}")
                 if fixed:
-                    if len(set(fixed)) != 1:
-                        raise ValueError(f"Conflicting input clues at {edge}")
-                    rails[edge] = ("one", "zero") if fixed[0] else ("zero", "one")
+                    rails[e] = ("one", "zero") if fixed[0] else ("zero", "one")
                 else:
-                    i = len(edges)
-                    on, off = rails[edge] = (f"edge{i}_on", f"edge{i}_off")
-                    edges.append(
-                        f"Xe{i} {on} {off} trace_edge\n"
-                        f"Bu{i} 0 unknown I={{1u*(1-bit(V({on})))*(1-bit(V({off})))}}"
-                    )
-            pins.extend(rails[edge])
+                    i = len(unknown)
+                    rails[e] = (f"e{i}a", f"e{i}b")
+                    unknown.append(rails[e])
+            pins.extend(rails[e])
+        cells.append((1 + y + 1000*x, pins))
+    return cells, unknown
+
+def ngspice(text, folder):
+    (folder/"c.cir").write_text(text)
+    r = subprocess.run(["ngspice", "-b", "c.cir"], cwd=folder, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stdout[-2000:] + r.stderr[-2000:])
+    return r.stdout
+
+def transient(cells, unknown, us, folder):
+    lines = ["edges", "Vone one 0 1", "Vzero zero 0 0"]
+    for on, off in unknown:
+        for n in (on, off):
+            lines += [f"C{n} {n} 0 1n IC=0", f"R{n} {n} 0 1G"]
+    i = 0
+    for _, p in cells:
         for d in range(4):
-            for side in (0, 1):  # 0 = on, 1 = off
-                pin = pins[2*d + side]
-                if pin in ("one", "zero"):
+            for side in (0, 1):
+                q = p[2*d+side]
+                if q in ("one", "zero"):
                     continue
-                a, b, c = (pins[2*k + 1 - side] for k in range(4) if k != d)
-                cells.append(
-                    f"Bc{x}_{y}_{d}{side} 0 {pin} "
-                    f"I={{charge(V({a}),V({b}),V({c}),V({pin}))}}"
-                )
-        cells.append(
-            f"Xc{x}_{y} {' '.join(pins)} total pending bad "
-            f"trace_cell pos={1 + y + 1000*x}"
-        )
+                a, b, c = (p[2*k+1-side] for k in range(4) if k != d)
+                lines.append(f"B{i} 0 {q} I={{1m*max(0,pwl(V({a})+V({b})+V({c}),"
+                             f"0,0,1.5,0,1.75,1,4,1)-V({q}))}}")
+                i += 1
+    lines += [".options method=gear reltol=1e-3 abstol=1e-12 klu", ".control",
+              "set filetype=ascii", f"tran 1u {us}u {us-1}u 1u uic",
+              "write v.raw all", "quit", ".endc", ".end"]
+    ngspice("\n".join(lines), folder)
 
-    print("Day 9 - PCB with SPICE")
-    print(Path(__file__).with_name("trace_cell.cir").read_text())
-    print("Vone one 0 1\nVzero zero 0 0")
-    print("Vsum total 0 0\nVpending pending 0 0\nVbad bad 0 0\nVunknown unknown 0 0")
-    print("\n".join(edges + cells))
-    print(f"""
-        .options method=gear reltol=1e-5 abstol=1e-12
-        .save i(vsum) i(vpending) i(vbad) i(vunknown)
-        .control
-        set numdgt=17
-        stop when time > 2u when vpending#branch < 0.5u
-        tran 0.25u {settle}u 0 0.25u uic
-        rusage all
-        let last=length(time)-1
-        let score=i(vsum)[last]*1e6
-        let unresolved=i(vpending)[last]*1e6
-        let conflicts=i(vbad)[last]*1e6
-        let unknown=i(vunknown)[last]*1e6
-        let reached=time[last]
-        print score unresolved conflicts unknown reached
-        quit
-        .endc
-    .end""")
+    head, body = (folder/"v.raw").read_text().split("Values:")
+    names = re.findall(r"^\s+\d+\s+v\((\S+?)\)\s", head.split("Variables:")[-1], re.M)
+    everything = re.findall(r"^\s+\d+\s+(\S+)\s", head.split("Variables:")[-1], re.M)
+    n = len(everything)
+    values = [float(t) for t in body.split()]
+    last = values[-n:]  # final time point
+    volts = {name[2:-1]: v for name, v in zip(everything, last) if name.startswith("v(")}
+    return volts
 
+def readout(cells, unknown, volts, subckt, folder, chunk=500):
+    total = dict.fromkeys(("score", "pending", "bad", "unknown"), 0.0)
+    for start in range(0, len(cells), chunk):
+        part = cells[start:start+chunk]
+        used = sorted({n for _, p in part for n in p} - {"one", "zero"})
+        lines = ["readout", FUNCS, subckt, "Vone one 0 1", "Vzero zero 0 0"]
+        lines += [f"V{n} {n} 0 {volts[n]!r}" for n in used]
+        lines += ["Vs total 0 0", "Vp pending 0 0", "Vb bad 0 0"]
+        lines += [f"X{k} {' '.join(p)} total pending bad trace_cell pos={pos}"
+                  for k, (pos, p) in enumerate(part)]
+        
+        lines += [".control", "set numdgt=17", "op", "let score=i(vs)*1e6",
+                  "let pending=i(vp)*1e6", "let bad=i(vb)*1e6",
+                  "print score pending bad", "quit", ".endc", ".end"]
+        
+        out = ngspice("\n".join(lines), folder)
+        for key in ("score", "pending", "bad"):
+            total[key] += float(re.search(rf"^{key} = (\S+)", out, re.M)[1])
+    total["unknown"] = sum(volts[a] <= 0.9 and volts[b] <= 0.9 for a, b in unknown)
+    return total
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("input", nargs="?", default="input/input.txt")
+    ap.add_argument("--settle", type=int, default=32)
+    args = ap.parse_args()
+    text = Path(__file__).with_name("trace_cell.cir").read_text()
+    body = text[text.index(".subckt trace_cell"):text.index(".ends trace_cell")]
+    # keep only the readout sources (Bcost, Bpending, Bbad)
+    keep = re.findall(r"^B(?:cost|pending|bad)\b.*(?:\n\+.*)*", body, re.M)
+    subckt = "\n".join([body.splitlines()[0], *keep, ".ends trace_cell"])
+    cells, unknown = build(args.input)
+    print(f"{len(cells)} cells, {len(unknown)} unknown edges", flush=True)
+    us = args.settle
+    with tempfile.TemporaryDirectory() as tmp:
+        while True:
+            t = time.time()
+            volts = transient(cells, unknown, us, Path(tmp)) if unknown else {}
+            volts.update(one=1.0, zero=0.0)
+            print(f"transient {us} us: {time.time()-t:.1f} s", flush=True)
+            t = time.time()
+            r = readout(cells, unknown, volts, subckt, Path(tmp))
+            print(f"readout: {time.time()-t:.1f} s", flush=True)
+            if r["bad"] > 0.5:
+                raise SystemExit("Contradictory trace constraints")
+            if r["pending"] < 0.5:
+                break
+            us *= 2
+            if us > 4096:
+                raise SystemExit("Did not settle")
+    if r["unknown"]:
+        print(f"Warning: {r['unknown']:.0f} edges undetermined")
+    print(f"Part 1: {r['score']:.0f}")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("input", nargs="?", default="input/input.txt")
-    parser.add_argument("--settle", type=int, default=4096, help="max simulation time in us")
-    args = parser.parse_args()
-    if args.settle <= 0:
-        parser.error("--settle must be positive")
-    generate(args.input, args.settle)
+    main()

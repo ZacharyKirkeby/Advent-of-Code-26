@@ -16,6 +16,7 @@ struct state {
     uintptr_t entry, checkpoint;
     const struct state *no, *yes;
 };
+
 extern const struct state machine_start;
 extern unsigned char branch_false, branch_true;
 static pid_t child;
@@ -56,7 +57,6 @@ static int wait_child(void) {
     return status;
 }
 
-// The controller knows only the descriptor ABI, never the puzzle.
 static int execute(const struct state *s, struct user_regs_struct *r) {
     unsigned long long transitions = 0;
     for (;;) {
@@ -74,7 +74,6 @@ static int execute(const struct state *s, struct user_regs_struct *r) {
             }
         }
         r->rip = s->entry;
-        // Do not suppress a fresh execution breakpoint with RF.
         r->eflags &= ~(1UL << 16);
         trace(PTRACE_SETREGS, 0, (uintptr_t)r);
         trace(PTRACE_CONT, 0, 0);
@@ -94,7 +93,7 @@ static int execute(const struct state *s, struct user_regs_struct *r) {
         unsigned event = dr_read(6) & 15;
         if (info.si_code != TRAP_HWBKPT || r->rip != s->checkpoint ||
             (s->yes ? (event != 1 && event != 2) : event != 4)) {
-            fprintf(stderr, "Unexpected debug event: code=%d DR6=%x RIP=%llx\n",
+            fprintf(stderr, "Bad Debug event: code=%d DR6=%x RIP=%llx\n",
                     info.si_code, event, r->rip);
             errno = EPROTO; fail("debug transition");
         }

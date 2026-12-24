@@ -82,3 +82,8 @@ idk its a graph theory question its kinda boring
 
 ## Day 9 - SPICE
 
+## Day 10 - Hook Oriented Programing (HOP)
+
+## Day 11 - Return Oriented Programming
+
+## Day 12 - Macro Expansion Oriented Programming

@@ -1,4 +1,4 @@
-import argparse, re, shutil, subprocess, tempfile, time
+import argparse, array, hashlib, json, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 
 D = ((0, -1), (1, 0), (0, 1), (-1, 0))
@@ -73,7 +73,7 @@ def transient(cells, unknown, us, folder):
                              f"0,0,1.5,0,1.75,1,4,1)-V({q}))}}")
                 i += 1
     lines += [".options method=gear reltol=1e-3 abstol=1e-12 klu", ".control",
-              "set filetype=ascii", "stop when time > 1u", f"tran 1u {us}u 0 1u uic"]
+              "set filetype=binary", "stop when time > 1u", f"tran 1u {us}u 0 1u uic"]
     for k in range(1, us):
         lines += [f"echo PROGRESS {k} of {us} us", "delete all"]
         if k + 1 < us:
@@ -81,14 +81,21 @@ def transient(cells, unknown, us, folder):
         lines.append("resume")
     lines += ["write v.raw all", "quit", ".endc", ".end"]
     ngspice("\n".join(lines), folder, progress=True)
-    head, body = (folder/"v.raw").read_text().split("Values:")
-    names = re.findall(r"^\s+\d+\s+v\((\S+?)\)\s", head.split("Variables:")[-1], re.M)
-    everything = re.findall(r"^\s+\d+\s+(\S+)\s", head.split("Variables:")[-1], re.M)
-    n = len(everything)
-    tail = body.rstrip().rsplit("\n", n)[-n:]  # final time point only
-    last = [float(line.split()[-1]) for line in tail]
-    volts = {name[2:-1]: v for name, v in zip(everything, last) if name.startswith("v(")}
-    return volts
+    print("solve done, loading voltages", flush=True)
+    return last_point(folder/"v.raw")
+
+def last_point(path):
+    """Read only the final time point of a binary rawfile."""
+    with open(path, "rb") as f:
+        names = []
+        for line in iter(f.readline, b"Binary:\n"):
+            if not line:
+                raise RuntimeError("ngspice wrote an incomplete result file")
+            if line.startswith(b"\t"):
+                names.append(line.split()[1].decode())
+        f.seek(-8 * len(names), 2)
+        last = array.array("d", f.read())
+    return {n[2:-1]: v for n, v in zip(names, last) if n.startswith("v(")}
 
 def readout(cells, unknown, volts, subckt, folder, chunk=500):
     total = dict.fromkeys(("score", "pending", "bad", "unknown"), 0.0)
@@ -125,10 +132,19 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         while True:
             t = time.time()
-            volts = transient(cells, unknown, us, Path(tmp)) if unknown else {}
+            key = hashlib.sha256(
+                (Path(args.input).read_text() + f"|{us}").encode()).hexdigest()[:12]
+            saved = Path(f"volts-{key}.json")
+            if saved.exists():
+                print(f"reusing {saved}", flush=True)
+                volts = json.loads(saved.read_text())
+            else:
+                volts = transient(cells, unknown, us, Path(tmp)) if unknown else {}
+                saved.write_text(json.dumps(volts))
             volts.update(one=1.0, zero=0.0)
             print(f"transient {us} us: {time.time()-t:.1f} s", flush=True)
             t = time.time()
+            print("running readout", flush=True)
             r = readout(cells, unknown, volts, subckt, Path(tmp))
             print(f"readout: {time.time()-t:.1f} s", flush=True)
             if r["bad"] > 0.5:
@@ -139,7 +155,7 @@ def main():
             if us > 4096:
                 raise SystemExit("Did not settle")
     if r["unknown"]:
-        print(f"Warning: {r['unknown']:.0f} edges undetermined")
+        print(f"Warning: {r['unknown']:.0f} edges undetermined; score may be partial")
     print(f"Part 1: {r['score']:.0f}")
 
 if __name__ == "__main__":

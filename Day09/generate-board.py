@@ -4,7 +4,6 @@ from pathlib import Path
 D = ((0, -1), (1, 0), (0, 1), (-1, 0))
 S = {"|": (1,0,1,0), "-": (0,1,0,1), "F": (0,1,1,0),
      "7": (0,0,1,1), "L": (1,1,0,0), "J": (1,0,0,1)}
-
 FUNCS = """
     .func bit(x) {x > 0.9 ? 1 : 0}
     .func two(a,b,c) {bit(a)+bit(b)+bit(c) >= 2 ? 1 : 0}
@@ -56,11 +55,11 @@ def ngspice(text, folder, progress=False):
         raise RuntimeError("".join(out)[-3000:])
     return "".join(out)
 
-def transient(cells, unknown, us, folder):
+def transient(cells, unknown, us, folder, start):
     lines = ["edges", "Vone one 0 1", "Vzero zero 0 0"]
     for on, off in unknown:
         for n in (on, off):
-            lines += [f"C{n} {n} 0 1n IC=0", f"R{n} {n} 0 1G"]
+            lines += [f"C{n} {n} 0 1n IC={start.get(n, 0)!r}", f"R{n} {n} 0 1G"]
     i = 0
     for _, p in cells:
         for d in range(4):
@@ -129,6 +128,7 @@ def main():
     cells, unknown = build(args.input)
     print(f"{len(cells)} cells, {len(unknown)} unknown edges", flush=True)
     us = args.settle
+    volts = {}  # edge voltages carried into the next retry
     with tempfile.TemporaryDirectory() as tmp:
         while True:
             t = time.time()
@@ -139,7 +139,7 @@ def main():
                 print(f"reusing {saved}", flush=True)
                 volts = json.loads(saved.read_text())
             else:
-                volts = transient(cells, unknown, us, Path(tmp)) if unknown else {}
+                volts = transient(cells, unknown, us, Path(tmp), volts) if unknown else {}
                 saved.write_text(json.dumps(volts))
             volts.update(one=1.0, zero=0.0)
             print(f"transient {us} us: {time.time()-t:.1f} s", flush=True)
@@ -151,6 +151,7 @@ def main():
                 raise SystemExit("Contradictory trace constraints")
             if r["pending"] < 0.5:
                 break
+            print(f"{r['pending']:.0f} deductions pending; continuing", flush=True)
             us *= 2
             if us > 4096:
                 raise SystemExit("Did not settle")
